@@ -42,7 +42,7 @@ VULKAN_BACKEND="$BUILD_DIR/lib/ollama/vulkan/libggml-vulkan.so"
 # ---------------------------------------------------------------------------
 find_linked_vulkan_loader() {
     otool -L "$VULKAN_BACKEND" \
-        | awk '/libvulkan\.1\.dylib/ {print $1; exit}'
+        | awk '/libvulkan\.1\.dylib|vulkan\.framework/ {print $1; exit}'
 }
 
 find_moltenvk() {
@@ -58,7 +58,22 @@ find_moltenvk() {
     return 1
 }
 
-LOADER_SRC="$(find_linked_vulkan_loader)"
+# LOADER_REF is the name recorded in the backend; LOADER_SRC is the file to copy.
+# CMake links against vulkan.framework when the LunarG SDK is installed, so in
+# that case bundle the plain loader dylib and point the backend at it instead.
+LOADER_REF="$(find_linked_vulkan_loader)"
+LOADER_SRC="$LOADER_REF"
+case "$LOADER_REF" in
+    *vulkan.framework*)
+        for candidate in \
+            "${VULKAN_SDK:-/usr/local}/lib/libvulkan.1.dylib" \
+            /usr/local/lib/libvulkan.1.dylib \
+            /usr/local/opt/vulkan-loader/lib/libvulkan.1.dylib
+        do
+            [ -f "$candidate" ] && { LOADER_SRC="$candidate"; break; }
+        done
+        ;;
+esac
 [ -n "$LOADER_SRC" ] || die "could not determine which Vulkan loader $VULKAN_BACKEND links against"
 [ -f "$LOADER_SRC" ] || die "linked Vulkan loader not found on disk: $LOADER_SRC"
 
@@ -104,7 +119,7 @@ chmod u+w "$VULKAN_DIR/libvulkan.1.dylib" "$VULKAN_DIR/libMoltenVK.dylib"
 log "rewriting install names"
 install_name_tool -id "@loader_path/libvulkan.1.dylib" "$VULKAN_DIR/libvulkan.1.dylib"
 install_name_tool -id "@loader_path/libMoltenVK.dylib" "$VULKAN_DIR/libMoltenVK.dylib"
-install_name_tool -change "$LOADER_SRC" "@loader_path/libvulkan.1.dylib" "$VULKAN_DIR/libggml-vulkan.so"
+install_name_tool -change "$LOADER_REF" "@loader_path/libvulkan.1.dylib" "$VULKAN_DIR/libggml-vulkan.so"
 
 # ---------------------------------------------------------------------------
 # Ship an ICD manifest pointing at the bundled MoltenVK.
