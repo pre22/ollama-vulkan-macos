@@ -527,6 +527,7 @@ func startLlamaServer(launch llamaServerLaunchConfig, out io.Writer) (cmd *exec.
 
 	params = appendMMProjArgs(params, launch)
 	params = appendDraftArgs(params, launch.draftType, launch.config.DraftModelPath, launch.opts)
+	params = appendVulkanNgramSpecArgs(params, launch.gpus)
 
 	params = append(params, imageTokenServerArgs(launch.modelArch)...)
 
@@ -748,6 +749,17 @@ func appendBatchArgs(params []string, opts api.Options, embedding bool, numParal
 
 // LlamaServerFlashAttention resolves the flash-attention mode passed to llama-server.
 func LlamaServerFlashAttention(gpus []ml.DeviceInfo) ml.FlashAttentionType {
+	// Flash attention is broken on macOS Vulkan (MoltenVK): llama.cpp assigns
+	// the FA tensor to the CPU, forcing a per-token GPU->CPU round trip that
+	// collapses throughput. Force it off, even if requested via env.
+	if runtime.GOOS == "darwin" {
+		for _, gpu := range gpus {
+			if gpu.Library == "Vulkan" {
+				return ml.FlashAttentionDisabled
+			}
+		}
+	}
+
 	enabled := envconfig.FlashAttention(false)
 	userSet := enabled == envconfig.FlashAttention(true)
 	if userSet {
@@ -2018,6 +2030,7 @@ func (s *llamaServerRunner) Completion(ctx context.Context, req CompletionReques
 					EvalCount:             lsResp.Timings.PredictN,
 					EvalDuration:          time.Duration(lsResp.Timings.PredictMS * float64(time.Millisecond)),
 				}
+				logGenerationSpeed(s.ModelPath(), finalResp.PromptEvalCount, finalResp.PromptEvalDuration, finalResp.EvalCount, finalResp.EvalDuration)
 				hasFinalResp = true
 			}
 		}
@@ -2352,6 +2365,7 @@ func (s *llamaServerRunner) Chat(ctx context.Context, req ChatRequest, fn func(C
 				resp.PromptEvalDuration = time.Duration(lsResp.Timings.PromptMS * float64(time.Millisecond))
 				resp.EvalCount = lsResp.Timings.PredictN
 				resp.EvalDuration = time.Duration(lsResp.Timings.PredictMS * float64(time.Millisecond))
+				logGenerationSpeed(s.ModelPath(), resp.PromptEvalCount, resp.PromptEvalDuration, resp.EvalCount, resp.EvalDuration)
 				toolCalls, err := accumulatedToolCalls(toolCalls)
 				if err != nil {
 					return err
