@@ -25,6 +25,15 @@ func init() {
 	// of shrinking the batch size.
 	setDefaultEnv("GGML_VK_DISABLE_F16", "1")
 
+	// Submit fewer graph nodes per command buffer (llama.cpp default: 100).
+	// Shorter GPU jobs are intended to avoid the macOS GPU timeout that
+	// resets AMD cards during sustained load. May cost some speed.
+	setDefaultEnv("GGML_VK_MAX_NODES_PER_SUBMIT", "20")
+
+	// Keep the full sliding-window cache so that models which use one
+	// (such as Gemma) can reuse earlier turns. Uses more memory.
+	setDefaultEnv("LLAMA_ARG_SWA_FULL", "1")
+
 	if icd := findMoltenVKICD(); icd != "" {
 		setDefaultEnv("VK_ICD_FILENAMES", icd)
 	}

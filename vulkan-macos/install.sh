@@ -3,7 +3,7 @@
 # Install the Vulkan-enabled Ollama build over an existing Ollama installation
 # on an Intel Mac with an AMD GPU.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Momin010/ollama-vulkan-macos/vulkan-darwin/vulkan-macos/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/pre22/ollama-vulkan-macos/vulkan-darwin/vulkan-macos/install.sh | bash
 #
 # Uninstall (restores the original Ollama binaries):
 #
@@ -11,7 +11,7 @@
 #
 set -euo pipefail
 
-REPO="Momin010/ollama-vulkan-macos"
+REPO="pre22/ollama-vulkan-macos"
 BRANCH="vulkan-darwin"
 SCRIPT_URL="https://raw.githubusercontent.com/$REPO/$BRANCH/vulkan-macos/install.sh"
 
@@ -265,7 +265,12 @@ resolve_release() {
 }
 
 install_build() {
-    resolve_release
+    if [ -n "${LOCAL_PAYLOAD:-}" ]; then
+        [ -d "$LOCAL_PAYLOAD" ] || die "LOCAL_PAYLOAD is not a directory: $LOCAL_PAYLOAD"
+        RELEASE_TAG="local-build"
+    else
+        resolve_release
+    fi
 
     # Deliberately not `local`: the EXIT trap runs after this function has
     # returned, so a local would be out of scope by then -- which under set -u
@@ -273,30 +278,35 @@ install_build() {
     # the ~200 MB download.
     WORK_DIR="$(mktemp -d)"
 
-    log "downloading $RELEASE_TAG"
-    curl -fsSL --progress-bar "$TARBALL_URL" -o "$WORK_DIR/payload.tar.gz" \
-        || die "download failed"
-
-    # Verify the checksum when the release publishes one.
-    local sums_url="${TARBALL_URL%/*}/checksums.txt"
-    if curl -fsSL "$sums_url" -o "$WORK_DIR/checksums.txt" 2>/dev/null; then
-        log "verifying checksum"
-        local want got
-        want="$(grep "$(basename "$TARBALL_URL")" "$WORK_DIR/checksums.txt" | awk '{print $1}')"
-        got="$(shasum -a 256 "$WORK_DIR/payload.tar.gz" | awk '{print $1}')"
-        if [ -n "$want" ] && [ "$want" != "$got" ]; then
-            die "checksum mismatch -- refusing to install.
-  expected $want
-  got      $got"
-        fi
-        ok "checksum verified"
+    if [ -n "${LOCAL_PAYLOAD:-}" ]; then
+        log "using local build from $LOCAL_PAYLOAD"
+        cp -R "$LOCAL_PAYLOAD" "$WORK_DIR/payload"
     else
-        warn "no checksums.txt in the release; skipping verification"
-    fi
+        log "downloading $RELEASE_TAG"
+        curl -fsSL --progress-bar "$TARBALL_URL" -o "$WORK_DIR/payload.tar.gz" \
+            || die "download failed"
 
-    log "extracting"
-    mkdir -p "$WORK_DIR/payload"
-    tar -xzf "$WORK_DIR/payload.tar.gz" -C "$WORK_DIR/payload"
+        # Verify the checksum when the release publishes one.
+        local sums_url="${TARBALL_URL%/*}/checksums.txt"
+        if curl -fsSL "$sums_url" -o "$WORK_DIR/checksums.txt" 2>/dev/null; then
+            log "verifying checksum"
+            local want got
+            want="$(grep "$(basename "$TARBALL_URL")" "$WORK_DIR/checksums.txt" | awk '{print $1}')"
+            got="$(shasum -a 256 "$WORK_DIR/payload.tar.gz" | awk '{print $1}')"
+            if [ -n "$want" ] && [ "$want" != "$got" ]; then
+                die "checksum mismatch -- refusing to install.
+      expected $want
+      got      $got"
+            fi
+            ok "checksum verified"
+        else
+            warn "no checksums.txt in the release; skipping verification"
+        fi
+
+        log "extracting"
+        mkdir -p "$WORK_DIR/payload"
+        tar -xzf "$WORK_DIR/payload.tar.gz" -C "$WORK_DIR/payload"
+    fi
 
     local src
     src="$WORK_DIR/payload"

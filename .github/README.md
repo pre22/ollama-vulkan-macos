@@ -21,24 +21,19 @@ so this is within about 5% of the practical ceiling for this hardware.
 
 ## Install
 
-You need Ollama already installed. This patches it in place.
+You need Ollama and Homebrew already installed. This builds from your own
+clone and patches Ollama.app in place.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Momin010/ollama-vulkan-macos/vulkan-darwin/vulkan-macos/install.sh | bash
+git clone -b vulkan-darwin https://github.com/pre22/ollama-vulkan-macos
+cd ollama-vulkan-macos
+bash vulkan-macos/build-install.sh
 ```
-
-That's it. Everything else about Ollama works exactly as before - same CLI,
-same API on port 11434, same models, same desktop app.
-
-The download is self-contained: MoltenVK and the Vulkan loader are bundled, so
-you do **not** need Homebrew, the Vulkan SDK, Xcode, or Go.
 
 ### Reverting
 
-The installer keeps a copy of the official binary and can put it back:
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Momin010/ollama-vulkan-macos/vulkan-darwin/vulkan-macos/install.sh | bash -s -- --uninstall
+bash vulkan-macos/install.sh --uninstall
 ```
 
 ## Does this apply to me?
