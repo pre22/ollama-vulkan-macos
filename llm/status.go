@@ -110,6 +110,12 @@ func IsOutOfMemory(err error) bool {
 	return IsOutOfMemoryMessage(err.Error())
 }
 
+// IsDeviceLost reports whether err says the GPU device was lost. llama-server
+// keeps answering health checks afterwards, but every later decode fails.
+func IsDeviceLost(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "devicelost")
+}
+
 func isRecoverableOutOfMemory(err error) bool {
 	if err == nil {
 		return false

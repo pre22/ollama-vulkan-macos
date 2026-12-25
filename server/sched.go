@@ -888,6 +888,12 @@ func (req *LlmRequest) applyAutomaticGenerationBatch(completion bool, effectiveC
 }
 
 func automaticGenerationBatch(effectiveCtx int, predictedVRAM, availableMemory uint64, flashAttention ml.FlashAttentionType, gpus []ml.DeviceInfo) int {
+	// MoltenVK can lose the device (vk::ErrorDeviceLost) on large prompt
+	// batches, and longer contexts would otherwise select a larger batch.
+	// An explicit num_batch still overrides this.
+	if runtime.GOOS == "darwin" && hasVulkanDevice(gpus) {
+		return llamaServerGenerationBatchConstrained
+	}
 	if flashAttention == ml.FlashAttentionDisabled && hasCUDADevice(gpus) {
 		if constrainedCUDAWithoutFlashAttention(effectiveCtx, gpus) {
 			return llamaServerGenerationBatchConstrained
@@ -905,6 +911,12 @@ func automaticGenerationBatch(effectiveCtx int, predictedVRAM, availableMemory u
 func hasCUDADevice(gpus []ml.DeviceInfo) bool {
 	return slices.ContainsFunc(gpus, func(gpu ml.DeviceInfo) bool {
 		return gpu.Library == "CUDA"
+	})
+}
+
+func hasVulkanDevice(gpus []ml.DeviceInfo) bool {
+	return slices.ContainsFunc(gpus, func(gpu ml.DeviceInfo) bool {
+		return gpu.Library == "Vulkan"
 	})
 }
 
@@ -1717,7 +1729,9 @@ func (s *Scheduler) evictAllAndWait(ctx context.Context, keepKey string) bool {
 }
 
 func (s *Scheduler) expireRunnersForRuntimeOOM(model *Model, err error) {
-	if !llm.IsOutOfMemory(err) {
+	// A lost GPU device never recovers inside the same process, so the
+	// runner has to be replaced, just as after a runtime OOM.
+	if !llm.IsOutOfMemory(err) && !llm.IsDeviceLost(err) {
 		return
 	}
 
@@ -1732,7 +1746,7 @@ func (s *Scheduler) expireRunnersForRuntimeOOM(model *Model, err error) {
 		return
 	}
 
-	slog.Warn("runtime OOM detected; expiring loaded models to clear memory before next request", "model", schedulerModelKey(model), "error", err)
+	slog.Warn("runtime GPU failure detected; expiring loaded models before next request", "model", schedulerModelKey(model), "error", err)
 	for _, runner := range runners {
 		runner.refMu.Lock()
 		if runner.expireTimer != nil {
